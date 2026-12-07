@@ -1,0 +1,40 @@
+{
+  "$id": "faunatalk/session.schema.json",
+  "title": "FaunaTalk Ingestion Session",
+  "type": "object",
+  "required": ["session_id", "species", "started_at", "audio"],
+  "properties": {
+    "session_id": { "type": "string" },
+    "profile_id": { "type": "string" },
+    "species": { "enum": ["canine", "feline", "avian_gallus", "caprine", "bovine"] },
+    "started_at": { "type": "string" },
+    "audio": {
+      "type": "object",
+      "required": ["sample_rate_hz", "channels", "snr_db"],
+      "properties": {
+        "sample_rate_hz": { "enum": [16000, 22050, 44100, 48000] },
+        "channels": { "type": "integer", "minimum": 1 },
+        "snr_db": { "type": "number" },
+        "clipping_detected": { "type": "boolean" }
+      }
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "fps": { "type": "number", "minimum": 25 },
+        "resolution": { "type": "string" },
+        "keypoint_model": { "type": "string" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "ambient_temp_c": { "type": "number" },
+        "humidity_pct": { "type": "number" },
+        "thi": { "type": "number" },
+        "lighting_state": { "type": "string" },
+        "feed_water_event": { "type": "string" }
+      }
+    }
+  }
+}

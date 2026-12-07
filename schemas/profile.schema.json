@@ -1,0 +1,41 @@
+{
+  "$id": "faunatalk/profile.schema.json",
+  "title": "FaunaTalk Individual Animal Profile",
+  "type": "object",
+  "required": ["profile_id", "species", "created_at"],
+  "properties": {
+    "profile_id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "species": { "enum": ["canine", "feline", "avian_gallus", "caprine", "bovine"] },
+    "breed": { "type": "string" },
+    "morphology_bucket": { "enum": ["brachycephalic", "mesaticephalic", "dolichocephalic", "n/a"] },
+    "physiological_age_band": { "enum": ["juvenile", "adult", "senior"] },
+    "reproductive_status": { "type": "string" },
+    "baseline_temperament": { "type": "string" },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "setting": { "enum": ["home", "shelter", "farm"] },
+        "ambient_temp_c": { "type": "number" },
+        "humidity_pct": { "type": "number" },
+        "thi": { "type": "number" },
+        "recent_disruptions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "baseline_history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ts", "triage", "confidence"],
+        "properties": {
+          "ts": { "type": "string" },
+          "triage": { "$ref": "#/$defs/triage" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "created_at": { "type": "string" }
+  },
+  "$defs": {
+    "triage": { "enum": ["normal", "needs_attention", "emergency", "ambiguous"] }
+  }
+}
