@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaunaTalk — Triage Console</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #1a222c; --line: #2a3644;
+    --text: #e6edf3; --muted: #8b98a5;
+    --normal: #3fb950; --attention: #d29922; --emergency: #f85149; --ambiguous: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 18px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 24px 28px; max-width: 1200px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .panel h2 { margin: 0 0 14px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  label { display: block; font-size: 13px; margin: 14px 0 4px; }
+  label small { color: var(--muted); }
+  input[type=range] { width: 100%; }
+  .row { display: flex; justify-content: space-between; font-size: 13px; }
+  .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .fields input[type=text], .fields select { width: 100%; padding: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+  .flags label { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0; }
+  button { margin-top: 18px; width: 100%; padding: 12px; font-size: 15px; font-weight: 600; background: #238636; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #2ea043; }
+  .triage-badge { display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 15px; }
+  .t-normal { background: rgba(63,185,80,.15); color: var(--normal); border: 1px solid var(--normal); }
+  .t-needs_attention { background: rgba(210,153,34,.15); color: var(--attention); border: 1px solid var(--attention); }
+  .t-emergency { background: rgba(248,81,73,.15); color: var(--emergency); border: 1px solid var(--emergency); }
+  .t-ambiguous { background: rgba(88,166,255,.15); color: var(--ambiguous); border: 1px solid var(--ambiguous); }
+  .advisory { margin: 14px 0; padding: 14px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .advisory .kind { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .advisory .text { margin-top: 6px; font-size: 15px; }
+  .advisory .disclaimer { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px; font-size: 12px; overflow: auto; }
+  .placeholder { color: var(--muted); font-size: 14px; }
+  .flag-chip { display: inline-block; margin: 2px 4px 2px 0; padding: 3px 10px; border-radius: 999px; font-size: 12px; background: rgba(248,81,73,.15); color: var(--emergency); }
+</style>
+</head>
+<body>
+<header>
+  <h1>FaunaTalk — Triage Console</h1>
+  <p>Multimodal evidence in, safety-layered guidance out. Emergency and ambiguous outputs are locked by guardrails.</p>
+</header>
+<main>
+  <section class="panel fields">
+    <h2>Evidence</h2>
+    <label>Profile ID</label>
+    <input type="text" id="profile_id" value="rex-01">
+    <label>Species</label>
+    <select id="species">
+      <option value="canine" selected>canine (dog)</option>
+      <option value="avian_gallus">avian_gallus (poultry)</option>
+      <option value="feline">feline (cat)</option>
+    </select>
+    <label>Audio modality score <small>0–1</small></label>
+    <div class="row"><span class="val" id="audio_v">0.20</span></div>
+    <input type="range" id="audio" min="0" max="1" step="0.05" value="0.2">
+    <label>Posture modality score <small>0–1</small></label>
+    <div class="row"><span class="val" id="posture_v">0.20</span></div>
+    <input type="range" id="posture" min="0" max="1" step="0.05" value="0.2">
+    <label>Baseline deviation <small>0–1</small></label>
+    <div class="row"><span class="val" id="baseline_v">0.20</span></div>
+    <input type="range" id="baseline_deviation" min="0" max="1" step="0.05" value="0.2">
+    <label>Cross-modal congruence <small>below 0.55 forces ambiguity</small></label>
+    <div class="row"><span class="val" id="congruence_v">0.80</span></div>
+    <input type="range" id="congruence" min="0" max="1" step="0.05" value="0.8">
+    <label style="margin-top:18px; color: var(--emergency);">Clinical red flags</label>
+    <div class="flags" id="flags"></div>
+    <button id="run">Classify</button>
+  </section>
+  <section class="panel">
+    <h2>Result</h2>
+    <div id="result" class="placeholder">Set evidence values and click Classify.</div>
+  </section>
+</main>
+<script>
+const flagNames = ["labored_respiration","severe_lethargy","non_weight_bearing_lameness","feed_water_refusal","acute_distress_vocalization"];
+const flagsEl = document.getElementById("flags");
+flagNames.forEach(f => {
+  const lab = document.createElement("label");
+  const cb = document.createElement("input");
+  cb.type = "checkbox"; cb.value = f;
+  lab.appendChild(cb);
+  lab.appendChild(document.createTextNode(f.replace(/_/g, " ")));
+  flagsEl.appendChild(lab);
+});
+["audio","posture","baseline_deviation","congruence"].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener("input", () => {
+    document.getElementById(id + "_v").textContent = Number(el.value).toFixed(2);
+  });
+});
+async function run() {
+  const red_flags = [...document.querySelectorAll("#flags input:checked")].map(c => c.value);
+  const body = {
+    profile_id: document.getElementById("profile_id").value || "unknown",
+    species: document.getElementById("species").value,
+    audio: Number(document.getElementById("audio").value),
+    posture: Number(document.getElementById("posture").value),
+    baseline_deviation: Number(document.getElementById("baseline_deviation").value),
+    congruence: Number(document.getElementById("congruence").value),
+    red_flags,
+  };
+  const res = await fetch("/api/triage", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+  });
+  const env = await res.json();
+  const out = document.getElementById("result");
+  let html = `<span class="triage-badge t-${env.triage}">${env.triage.replace(/_/g, " ")}</span>
+    <span class="val" style="margin-left:12px;">confidence ${env.confidence}</span>`;
+  if (env.red_flags_detected) {
+    html += `<div style="margin-top:12px;">` +
+      env.red_flags_detected.map(f => `<span class="flag-chip">${f.replace(/_/g," ")}</span>`).join("") +
+      `</div>`;
+  }
+  if (env.uncertainty_note) {
+    html += `<div class="advisory"><div class="kind">uncertainty note</div><div class="text">${env.uncertainty_note}</div></div>`;
+  }
+  if (env.advisory) {
+    html += `<div class="advisory"><div class="kind">${env.advisory.kind.replace(/_/g," ")}</div>
+      <div class="text">${env.advisory.text}</div>
+      <div class="disclaimer">${env.advisory.disclaimer}</div></div>`;
+  }
+  html += `<h2 style="margin-top:16px;">Output envelope</h2><pre>${JSON.stringify(env, null, 2)}</pre>`;
+  out.innerHTML = html;
+}
+document.getElementById("run").addEventListener("click", run);
+</script>
+</body>
+</html>

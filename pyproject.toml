@@ -9,6 +9,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.4"]
+web = ["fastapi>=0.110", "uvicorn>=0.29"]
 
 [tool.ruff]
 line-length = 100
