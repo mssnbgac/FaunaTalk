@@ -12,13 +12,18 @@ DISCLAIMER = "FaunaTalk is a caretaking aid, not a veterinary diagnostic tool."
 
 
 def build_envelope(res: TriageResult) -> dict:
-    ethological_states: list = []  # populated in Phase 3; suppressed for emergency/ambiguous
+    # Layer-2 states are suppressed under emergency and ambiguity — the
+    # guardrail design: no fine-grained storytelling when safety is the point.
     if res.triage is Triage.EMERGENCY:
         assert res.red_flags, "emergency requires red flags"
         assert res.advisory and res.advisory["kind"] == "veterinary_escalation"
+        ethological_states: list = []
     elif res.triage is Triage.AMBIGUOUS:
         assert res.uncertainty_note, "ambiguous requires an uncertainty note"
         assert res.advisory and res.advisory["kind"] == "uncertainty_statement"
+        ethological_states = []
+    else:
+        ethological_states = res.ethological_states
 
     envelope: dict = {
         "ts": res.ts,
@@ -26,6 +31,7 @@ def build_envelope(res: TriageResult) -> dict:
         "species": res.species,
         "triage": res.triage.value,
         "confidence": round(res.confidence, 3),
+        "heuristic_model": res.heuristic,
         "advisory": {
             "kind": res.advisory["kind"],
             "text": res.advisory["text"],
@@ -33,6 +39,8 @@ def build_envelope(res: TriageResult) -> dict:
         },
         "edge_only": True,
     }
+    if res.notes:
+        envelope["analysis_notes"] = res.notes
     if res.uncertainty_note:
         envelope["uncertainty_note"] = res.uncertainty_note
     if res.red_flags:

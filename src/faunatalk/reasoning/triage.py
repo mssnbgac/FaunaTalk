@@ -41,6 +41,9 @@ class TriageResult:
     red_flags: list[RedFlag] = field(default_factory=list)
     uncertainty_note: str | None = None
     advisory: dict | None = None
+    ethological_states: list[dict] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    heuristic: bool = False
     ts: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -50,6 +53,9 @@ def classify(
     scores: ModalityScores,
     congruence: float,
     red_flags: list[RedFlag] | None = None,
+    ethological_states: list[dict] | None = None,
+    notes: list[str] | None = None,
+    heuristic: bool = False,
 ) -> TriageResult:
     flags = red_flags or []
 
@@ -62,6 +68,8 @@ def classify(
             triage=Triage.EMERGENCY,
             confidence=1.0,
             red_flags=[f.value for f in flags],
+            notes=notes or [],
+            heuristic=heuristic,
             advisory={"kind": adv.kind, "text": adv.text, "disclaimer": adv.disclaimer},
         )
 
@@ -72,6 +80,8 @@ def classify(
             species=species,
             triage=Triage.AMBIGUOUS,
             confidence=congruence,
+            notes=notes or [],
+            heuristic=heuristic,
             uncertainty_note=(
                 "Sensor evidence is inconclusive. No behavioral classification is "
                 "offered; continue monitoring or improve capture conditions."
@@ -91,6 +101,9 @@ def classify(
         species=species,
         triage=triage,
         confidence=min(composite, 1.0),
+        ethological_states=ethological_states or [],
+        notes=notes or [],
+        heuristic=heuristic,
         advisory={
             "kind": "routine" if triage is Triage.NORMAL else "care_protocol",
             "text": (

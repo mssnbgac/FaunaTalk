@@ -15,7 +15,8 @@
   header { padding: 18px 28px; border-bottom: 1px solid var(--line); }
   header h1 { margin: 0; font-size: 20px; }
   header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  main { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 24px 28px; max-width: 1200px; }
+  main { display: grid; grid-template-columns: 330px 340px 1fr; gap: 20px; padding: 24px 28px; max-width: 1400px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
   .panel h2 { margin: 0 0 14px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
   label { display: block; font-size: 13px; margin: 14px 0 4px; }
@@ -44,11 +45,26 @@
 <body>
 <header>
   <h1>FaunaTalk — Triage Console</h1>
-  <p>Multimodal evidence in, safety-layered guidance out. Emergency and ambiguous outputs are locked by guardrails.</p>
+  <p>Upload a sound or video clip of the animal for acoustic analysis, or classify simulated evidence. Emergency and ambiguous outputs are locked by guardrails.</p>
 </header>
 <main>
   <section class="panel fields">
-    <h2>Evidence</h2>
+    <h2>Analyze a clip</h2>
+    <label>Profile / animal name</label>
+    <input type="text" id="up_profile_id" value="my-dog">
+    <label>Species</label>
+    <select id="up_species">
+      <option value="canine" selected>canine (dog)</option>
+      <option value="feline">feline (cat)</option>
+      <option value="avian_gallus">avian_gallus (poultry)</option>
+    </select>
+    <label style="margin-top:14px;">Sound or video clip <small>WAV, MP3, M4A, MP4, MOV… up to 50 MB</small></label>
+    <input type="file" id="clip" accept="audio/*,video/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4,.mov,.mkv,.webm">
+    <div id="up_progress" class="placeholder" style="margin-top:8px; font-size:12px;"></div>
+    <button id="analyze">Analyze clip</button>
+  </section>
+  <section class="panel fields">
+    <h2>Manual evidence (advanced)</h2>
     <label>Profile ID</label>
     <input type="text" id="profile_id" value="rex-01">
     <label>Species</label>
@@ -111,7 +127,54 @@ async function run() {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body),
   });
-  const env = await res.json();
+  renderEnvelope(await res.json());
+}
+
+async function analyzeClip() {
+  const input = document.getElementById("clip");
+  const status = document.getElementById("up_progress");
+  const file = input.files[0];
+  if (!file) { status.textContent = "Choose a sound or video clip first."; return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("species", document.getElementById("up_species").value);
+  fd.append("profile_id", document.getElementById("up_profile_id").value || "unknown");
+  status.textContent = "Uploading and analyzing " + file.name + " …";
+  try {
+    const res = await fetch("/api/analyze", { method: "POST", body: fd });
+    let env;
+    try { env = await res.json(); }
+    catch (jsonErr) {
+      const text = await res.text().catch(() => "");
+      status.textContent = "Server error (HTTP " + res.status + "): " + text.slice(0, 300);
+      return;
+    }
+    if (!res.ok || !env.triage) {
+      status.textContent = "Analysis failed (HTTP " + res.status + "): " +
+        (env.error || JSON.stringify(env.detail || env)).slice(0, 300);
+      return;
+    }
+    status.textContent = "Analyzed " + (env.uploaded_filename || file.name) +
+      (env.source_was_video ? " (audio track extracted from video)" : "");
+    renderEnvelope(env);
+  } catch (e) {
+    status.textContent = "Upload failed: " + (e && e.message ? e.message : e);
+  }
+}
+
+function stateLabel(lbl) {
+  const names = {
+    hungry_resource_seeking_restless: "possibly hungry / seeking attention",
+    anxious_fearful_phobic: "possibly anxious or fearful",
+    alert_territorial_vigilant: "alert / territorial (often normal)",
+    discomfort_acute_somatic_pain: "possible discomfort",
+    resting_contentment: "resting / calm",
+    acute_distress_calling: "acute distress calling",
+  };
+  return names[lbl] || lbl.replace(/_/g, " ");
+}
+
+function renderEnvelope(env) {
   const out = document.getElementById("result");
   let html = `<span class="triage-badge t-${env.triage}">${env.triage.replace(/_/g, " ")}</span>
     <span class="val" style="margin-left:12px;">confidence ${env.confidence}</span>`;
@@ -119,6 +182,13 @@ async function run() {
     html += `<div style="margin-top:12px;">` +
       env.red_flags_detected.map(f => `<span class="flag-chip">${f.replace(/_/g," ")}</span>`).join("") +
       `</div>`;
+  }
+  if (env.ethological_states && env.ethological_states.length) {
+    html += `<h2 style="margin-top:16px;">What the sound suggests</h2>`;
+    for (const s of env.ethological_states) {
+      html += `<div class="advisory"><div class="text">${stateLabel(s.label)}</div>
+        <div class="disclaimer">heuristic confidence ${s.confidence} · audio only</div></div>`;
+    }
   }
   if (env.uncertainty_note) {
     html += `<div class="advisory"><div class="kind">uncertainty note</div><div class="text">${env.uncertainty_note}</div></div>`;
@@ -128,10 +198,19 @@ async function run() {
       <div class="text">${env.advisory.text}</div>
       <div class="disclaimer">${env.advisory.disclaimer}</div></div>`;
   }
-  html += `<h2 style="margin-top:16px;">Output envelope</h2><pre>${JSON.stringify(env, null, 2)}</pre>`;
+  if (env.analysis_notes && env.analysis_notes.length) {
+    html += `<div class="advisory"><div class="kind">reasoning trace</div>` +
+      env.analysis_notes.map(n => `<div class="disclaimer">• ${n}</div>`).join("") + `</div>`;
+  }
+  if (env.features && Object.keys(env.features).length) {
+    html += `<h2 style="margin-top:16px;">Acoustic features</h2><pre>${JSON.stringify(env.features, null, 2)}</pre>`;
+  }
+  html += `<h2 style="margin-top:16px;">Output envelope</h2><pre>${JSON.stringify(
+    Object.fromEntries(Object.entries(env).filter(([k]) => k !== "features")), null, 2)}</pre>`;
   out.innerHTML = html;
 }
 document.getElementById("run").addEventListener("click", run);
+document.getElementById("analyze").addEventListener("click", analyzeClip);
 </script>
 </body>
 </html>

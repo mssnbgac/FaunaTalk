@@ -1,22 +1,23 @@
 """FaunaTalk web demo — run with:  py -3 web/main.py
 
-Serves a browser UI at http://127.0.0.1:8000 that exercises the triage
-engine and safety layer: set evidence values, toggle clinical red flags,
-and see the locked output envelope.
+Serves a browser UI at http://127.0.0.1:8000: classify simulated evidence,
+or upload an audio/video clip of the animal for acoustic analysis.
 """
 
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, File, Form, UploadFile  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
+from faunatalk.reasoning.audio_analysis import analyze_clip  # noqa: E402
 from faunatalk.reasoning.envelope import build_envelope  # noqa: E402
 from faunatalk.reasoning.triage import ModalityScores, classify  # noqa: E402
 from faunatalk.safety.red_flags import RedFlag  # noqa: E402
@@ -24,6 +25,8 @@ from faunatalk.safety.red_flags import RedFlag  # noqa: E402
 app = FastAPI(title="FaunaTalk", version="0.1.0")
 
 WEB_DIR = Path(__file__).parent
+UPLOAD_DIR = Path(tempfile.gettempdir()) / "faunatalk_uploads"
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
 class TriageRequest(BaseModel):
@@ -63,6 +66,44 @@ def triage(req: TriageRequest) -> dict:
         red_flags=flags,
     )
     return build_envelope(res)
+
+
+@app.post("/api/analyze")
+async def analyze(
+    file: UploadFile = File(...),
+    species: str = Form("canine"),
+    profile_id: str = Form("unknown"),
+) -> dict:
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        return {"error": "file too large: 50 MB limit"}
+    if not data:
+        return {"error": "empty upload"}
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    suffix = Path(file.filename or "clip.bin").suffix.lower()
+    dest = Path(tempfile.gettempdir()) / f"faunatalk_uploads/upload_{next(_counter)}{suffix}"
+    dest.write_bytes(data)
+    try:
+        envelope = analyze_clip(dest, species, profile_id or "unknown")
+    except Exception as e:  # never leak a stack trace to the browser
+        return {"error": f"analysis failed: {e}"}
+    finally:
+        dest.unlink(missing_ok=True)
+
+    envelope.setdefault("features", {})
+    envelope["uploaded_filename"] = file.filename
+    return envelope
+
+
+def _counter_gen():
+    n = 0
+    while True:
+        n += 1
+        yield n
+
+
+_counter = _counter_gen()
 
 
 if __name__ == "__main__":
